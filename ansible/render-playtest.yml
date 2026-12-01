@@ -1,0 +1,40 @@
+---
+# Simple playbook to render templates for playtest
+# Usage: ansible-playbook render-playtest.yml -e "deploy_version=xxx deploy_contact_email=xxx"
+- name: Render templates for playtest
+  hosts: localhost
+  connection: local
+  gather_facts: no
+
+  tasks:
+    - name: Set default variables
+      set_fact:
+        deploy_version: "{{ deploy_version | default('unknown') }}"
+        deploy_contact_email: "{{ deploy_contact_email | default('karm@ibm.com') }}"
+        deploy_subtitle: "{{ deploy_subtitle | default('Browse build artifacts and test results. Click a job to view details.') }}"
+        rsync_user: example_user
+
+    - name: Discover docs files and generate links
+      include_tasks: tasks/discover-docs.yml
+
+    - name: Ensure files/ directory exists (transient render output)
+      file:
+        path: files
+        state: directory
+        mode: '0755'
+
+    - name: Render nginx.conf for playtest
+      template:
+        src: templates/nginx.conf.j2
+        dest: files/nginx.conf
+        mode: '0644'
+
+    - name: Render index.html for playtest
+      copy:
+        content: "{{ lookup('file', '../webui/index.html') | regex_replace('__VERSION__', deploy_version) | regex_replace('__DOCS_LINKS__', docs_links_html) | regex_replace('__CONTACT_EMAIL__', deploy_contact_email) | regex_replace('__SUBTITLE__', deploy_subtitle) }}"
+        dest: ../webui/index.html.playtest
+        mode: '0644'
+
+    - name: Confirm rendering
+      debug:
+        msg: "Templates rendered successfully for playtest (version={{ deploy_version }}, contact={{ deploy_contact_email }})"

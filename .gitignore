@@ -1,0 +1,33 @@
+# Maven
+ssg/target/
+ssg/.mvn/wrapper/maven-wrapper.jar
+ssg/pom.xml.tag
+ssg/pom.xml.releaseBackup
+ssg/pom.xml.versionsBackup
+ssg/dependency-reduced-pom.xml
+
+# Quarkus
+ssg/.quarkus/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Ansible
+ansible/inventory.ini.local
+ansible/*.retry
+
+# Test artifacts
+test-output/
+test_data
+playtest_jobs/
+docs/*.html
+ansible/files/nginx.conf

@@ -1,0 +1,60 @@
+FROM quay.io/centos/centos:stream10
+
+# Install nginx and minimal dependencies
+RUN dnf install -y nginx procps-ng curl && \
+    dnf clean all
+
+# Create nginx user and example_user user
+RUN useradd -r -s /bin/bash example_user
+
+# Copy nginx configuration
+COPY ansible/files/nginx.conf /etc/nginx/nginx.conf
+
+# Create webui directories
+RUN mkdir -p /var/www/html /opt/webui /jobs
+
+# Copy static webui files to /var/www/html (landing page, assets)
+COPY webui/index.html webui/index.js webui/style.css webui/favicon.svg /var/www/html/
+
+# Copy docs files (markdown and generated HTML)
+COPY docs/*.md docs/*.html /var/www/html/
+
+# Copy JUnit job template files to /opt/webui (used by SSG to generate job pages)
+COPY webui/app.html webui/app.js webui/style.css /opt/webui/
+
+# Copy SSG native binary
+COPY ssg/target/ssg-runner /opt/ssg-runner
+RUN chmod +x /opt/ssg-runner
+
+# Create startup script to run both nginx and SSG
+RUN cat > /start.sh << 'EOF'
+#!/bin/bash
+set -e
+
+echo "Starting fileserver playtest container..."
+echo "Jobs directory: /jobs"
+echo "Nginx will serve on port 80"
+echo "SSG scan interval: ${SSG_WATCH_CRON:-0/5 * * * * ?} (5s for playtest)"
+echo ""
+
+# Start nginx in background
+echo "Starting nginx..."
+nginx
+
+# Start SSG in foreground (so container stays alive).
+# SSG honors SSG_WATCH_DIR (and SSG_WATCH_CRON) from the environment.
+echo "Starting SSG daemon..."
+export SSG_WATCH_DIR=/jobs
+exec /opt/ssg-runner
+EOF
+
+RUN chmod +x /start.sh
+
+# Expose nginx port
+EXPOSE 80
+
+# Set working directory
+WORKDIR /jobs
+
+# Run startup script
+CMD ["/start.sh"]

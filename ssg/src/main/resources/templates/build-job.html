@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>{jobName}</title>
+    <link rel="icon" href="/favicon.svg">
+    <style>
+{cssContent}
+    </style>
+</head>
+<body>
+<header>
+    <a href="/" class="home-link" title="Back to all jobs">← Home</a>
+    <h1>{jobName}</h1>
+    <p>Build Artifact Job</p>
+</header>
+<main>
+    {#if latestSuccessfulBuild?? && latestSuccessfulBuild}
+    <section class="latest-successful">
+        <h2 style="display:flex;justify-content:space-between;align-items:center;">
+            <span>Latest Successful Build (#{latestSuccessfulBuild.buildId})</span>
+            {#if latestSuccessfulBuild.displayName}
+            <span style="font-weight:normal;color:#666;font-size:0.9rem;white-space:nowrap;">({latestSuccessfulBuild.displayName})</span>
+            {/if}
+        </h2>
+        {#for config in latestSuccessfulBuild.configs}
+        <div class="config-item">
+            <div class="config-header">{config.displayPath}</div>
+            <div class="config-meta">
+                <span class="status status-{config.statusLower}">{config.status}</span>
+                {#if config.testedUrl}
+                <span class="tested tested-link">
+                    <a href="{config.testedUrl}" target="_blank">Tested ↗</a>
+                </span>
+                {#else}
+                <span class="tested tested-{config.testedStatusLower}">{config.testedStatus}</span>
+                {/if}
+            </div>
+            <div class="archive-files">
+                <strong>Downloads:</strong>
+                {#for file in config.downloadFiles}
+                <a href="/{jobName}/{config.buildPath}/archive/{file}" class="archive-link download-link">{file}</a>
+                {/for}
+            </div>
+            {#if config.hasArchiveFiles}
+            <div class="archive-files">
+                <strong>All Files:</strong>
+                {#for file in config.archiveFiles}
+                <a href="/{jobName}/{config.buildPath}/archive/{file}" class="archive-link">{file}</a>
+                {/for}
+            </div>
+            {/if}
+            {#if config.hasLog or config.hasArchiveFiles}
+            <div class="log-link">
+                {#if config.hasLog}
+                <a href="/{jobName}/{config.buildPath}/log" target="_blank">View Log</a>
+                {/if}
+                {#if config.hasLog and config.hasArchiveFiles} • {/if}
+                {#if config.hasArchiveFiles}
+                <a href="/{jobName}/{config.buildPath}/archive/" target="_blank">Browse Archive</a>
+                {/if}
+            </div>
+            {/if}
+            <div style="font-size: 0.85rem; color: #666; margin-top: 0.5rem;">
+                Processed: {config.formattedTimestamp}
+            </div>
+        </div>
+        {/for}
+    </section>
+    {/if}
+
+    <section>
+        <h2>All Builds <span style="font-size: 0.7rem; font-weight: normal; color: #666; float: right;">Generated: {generatedTimestamp}</span></h2>
+        {#for build in allBuilds}
+        <div class="build-group">
+            <div class="build-header">
+                <span class="build-id"><strong>Build #{build.buildId}</strong> ({build.configCount} configuration{#if build.configCount gt 1}s{/if})</span>
+                {#if build.displayName}
+                <span class="display-name">({build.displayName})</span>
+                {/if}
+            </div>
+            <div class="config-list">
+                {#for config in build.configs}
+                <div class="config-item">
+                    <div class="config-header">{config.displayPath}</div>
+                    <div class="config-meta">
+                        <span class="status status-{config.statusLower}">{config.status}</span>
+                        {#if config.testedUrl}
+                        <span class="tested tested-link">
+                            <a href="{config.testedUrl}" target="_blank">Tested ↗</a>
+                        </span>
+                        {#else}
+                        <span class="tested tested-{config.testedStatusLower}">{config.testedStatus}</span>
+                        {/if}
+                    </div>
+                    {#if config.hasArchiveFiles}
+                    <div class="archive-files">
+                        <strong>Archive:</strong>
+                        {#for file in config.archiveFiles}
+                        <a href="/{jobName}/{config.buildPath}/archive/{file}" class="archive-link">{file}</a>
+                        {/for}
+                    </div>
+                    {/if}
+                    {#if config.hasLog or config.hasArchiveFiles}
+                    <div class="log-link">
+                        {#if config.hasLog}
+                        <a href="/{jobName}/{config.buildPath}/log" target="_blank">View Log</a>
+                        {/if}
+                        {#if config.hasLog and config.hasArchiveFiles} • {/if}
+                        {#if config.hasArchiveFiles}
+                        <a href="/{jobName}/{config.buildPath}/archive/" target="_blank">Browse Archive</a>
+                        {/if}
+                    </div>
+                    {/if}
+                    <div style="font-size: 0.85rem; color: #666; margin-top: 0.5rem;">
+                        Processed: {config.formattedTimestamp}
+                    </div>
+                </div>
+                {/for}
+            </div>
+        </div>
+        {/for}
+    </section>
+</main>
+</body>
+</html>

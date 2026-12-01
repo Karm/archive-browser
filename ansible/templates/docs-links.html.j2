@@ -1,0 +1,5 @@
+{% set md_files = docs_files | select('match', '.*\.md$') | list -%}
+{% for md_file in md_files -%}
+{% set base_name = md_file | replace('.md', '') -%}
+{{ base_name }} <a href="/{{ md_file }}" target="_blank">[md]</a> <a href="/{{ base_name }}.html" target="_blank">[html]</a>{% if not loop.last %}, {% endif %}
+{%- endfor %}

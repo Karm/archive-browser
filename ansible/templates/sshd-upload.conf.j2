@@ -1,0 +1,51 @@
+# Separate SSH daemon for artifact uploads
+# Managed by sshd-upload.service (not the main sshd)
+# Ultra-locked down: example_user user only, rrsync-only via authorized_keys
+
+Port {{ upload_ssh_port }}
+
+# Authentication
+PermitRootLogin no
+PasswordAuthentication no
+ChallengeResponseAuthentication no
+PubkeyAuthentication yes
+AuthorizedKeysFile .ssh/authorized_keys
+
+# Only allow example_user user
+AllowUsers {{ rsync_user }}
+
+# Disable all forwarding and interactive features
+X11Forwarding no
+AllowTcpForwarding no
+AllowStreamLocalForwarding no
+PermitTunnel no
+GatewayPorts no
+
+# Disable interactive login features
+PrintMotd no
+PrintLastLog no
+PermitUserEnvironment no
+
+# example_user uses rrsync (forced command in authorized_keys), so sftp is unused
+#Subsystem sftp /usr/libexec/openssh/sftp-server
+
+# Logging
+SyslogFacility AUTH
+LogLevel VERBOSE
+
+# Use privilege separation
+UsePrivilegeSeparation sandbox
+
+# Host keys (shared with main sshd)
+HostKey /etc/ssh/ssh_host_rsa_key
+HostKey /etc/ssh/ssh_host_ecdsa_key
+HostKey /etc/ssh/ssh_host_ed25519_key
+
+# Security hardening
+StrictModes yes
+MaxAuthTries 3
+MaxSessions 7
+
+# Disconnect inactive sessions
+ClientAliveInterval 300
+ClientAliveCountMax 2

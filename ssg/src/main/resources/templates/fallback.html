@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{jobName}</title>
+    <link rel="icon" href="/favicon.svg">
+    <style>
+{cssContent}
+    </style>
+</head>
+<body>
+<header>
+    <a href="/" class="home-link" title="Back to all jobs">← Home</a>
+    <h1>{jobName}</h1>
+    <p>Unknown Job Type</p>
+</header>
+<div class="warning-banner">
+    ⚠️ This job type is not yet fully supported. Showing directory listing of builds.
+</div>
+<main>
+    <div style="text-align: right; color: #666; font-size: 0.85rem; margin-bottom: 0.5rem;">Generated: {generatedTimestamp}</div>
+    <table>
+        <thead>
+            <tr>
+                <th>Build</th>
+                <th>Files</th>
+                <th>Processed</th>
+            </tr>
+        </thead>
+        <tbody>
+        {#for build in builds}
+            <tr>
+                <td><a href="/{jobName}/{build.path}/" class="build-link">Build #{build.number}</a></td>
+                <td>
+                    {#if build.hasLog}
+                    <a href="/{jobName}/{build.path}/log" target="_blank" class="meta-link">[LOG]</a>
+                    {/if}
+                    {#if build.hasArchive}
+                    <a href="/{jobName}/{build.path}/archive/" target="_blank" class="meta-link">[ARCHIVE]</a>
+                    {/if}
+                    {#if !build.hasLog and !build.hasArchive}
+                    <span style="color: #999;">No files</span>
+                    {/if}
+                </td>
+                <td>{build.formattedTimestamp}</td>
+            </tr>
+        {/for}
+        </tbody>
+    </table>
+</main>
+</body>
+</html>

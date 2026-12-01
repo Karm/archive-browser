@@ -1,0 +1,379 @@
+---
+- name: Configure Archive Browser with Optional Features
+  hosts: all
+  become: yes
+  become_method: su
+
+  vars:
+    # Core paths
+    artifacts_root: /jobs
+    webui_root: /var/www/html
+    ssg_binary: /opt/ssg-runner
+    nginx_user: nginx
+  pre_tasks:
+    - name: Set default variables
+      set_fact:
+        rsync_user: "{{ rsync_user | default('example_user') }}"
+        deploy_contact_email: "{{ deploy_contact_email | default('karm@ibm.com') }}"
+        deploy_subtitle: "{{ deploy_subtitle | default('Browse build artifacts and test results. Click a job to view details.') }}"
+        upload_ssh_port: "{{ upload_ssh_port | default('22') }}"
+        nginx_tls_domain: "{{ nginx_tls_domain | default('') }}"
+        enable_fail2ban: "{{ enable_fail2ban | default(false) }}"
+        enable_selinux_port: "{{ enable_selinux_port | default(false) }}"
+        ssg_watch_cron: "{{ ssg_watch_cron | default('0/30 * * * * ?') }}"
+        ssg_reaper_cron: "{{ ssg_reaper_cron | default('0 0/30 * * * ?') }}"
+        ssg_reaper_age_minutes: "{{ ssg_reaper_age_minutes | default(30) }}"
+        ssg_worker_pool_size: "{{ ssg_worker_pool_size | default(10) }}"
+        fail2ban_maxretry: "{{ fail2ban_maxretry | default(3) }}"
+        fail2ban_bantime: "{{ fail2ban_bantime | default(3600) }}"
+        fail2ban_findtime: "{{ fail2ban_findtime | default(600) }}"
+
+    - name: Set derived variables
+      set_fact:
+        nginx_cert_file: "/etc/letsencrypt/live/{{ nginx_tls_domain }}/fullchain.pem"
+        nginx_key_file: "/etc/letsencrypt/live/{{ nginx_tls_domain }}/privkey.pem"
+        enable_separate_sshd: "{{ upload_ssh_port != '22' }}"
+        enable_https: "{{ nginx_tls_domain != '' }}"
+
+    - name: Discover docs files and generate links
+      include_tasks: tasks/discover-docs.yml
+
+    - name: Verify TLS certificate files exist (if HTTPS enabled)
+      stat:
+        path: "{{ item }}"
+      loop:
+        - "{{ nginx_cert_file }}"
+        - "{{ nginx_key_file }}"
+      register: tls_cert_check
+      when: enable_https
+      failed_when: false
+
+    - name: Fail if TLS certs missing
+      fail:
+        msg: "TLS certificate {{ item.item }} not found. Run certbot first!"
+      loop: "{{ tls_cert_check.results | default([]) }}"
+      when: enable_https and not item.stat.exists
+      loop_control:
+        label: "{{ item.item }}"
+
+  tasks:
+    - name: Install base packages
+      dnf:
+        name:
+          - nginx
+          - rsync
+          - rsync-rrsync
+          - acl
+        state: present
+      tags: packages
+
+    - name: Detect nginx version
+      shell: nginx -v 2>&1 | grep -oP 'nginx/\K[0-9.]+'
+      register: nginx_version_output
+      changed_when: false
+      failed_when: false
+
+    - name: Set nginx version fact
+      set_fact:
+        nginx_version: "{{ nginx_version_output.stdout | default('1.18.0') }}"
+        nginx_supports_http2_directive: "{{ nginx_version_output.stdout is version('1.25.1', '>=') }}"
+      when: nginx_version_output.stdout is defined
+
+    - name: Install EPEL (required for fail2ban)
+      dnf:
+        name: epel-release
+        state: present
+      when: enable_fail2ban | bool
+      tags: packages
+
+    - name: Install fail2ban (if enabled)
+      dnf:
+        name:
+          - fail2ban
+        state: present
+      when: enable_fail2ban | bool
+      tags: packages
+
+    - name: Install SELinux tools (if SELinux port labeling enabled)
+      dnf:
+        name:
+          - policycoreutils-python-utils
+        state: present
+      when: enable_selinux_port | bool
+      tags: packages
+
+    # User and filesystem setup
+    - name: Create rsync user
+      user:
+        name: "{{ rsync_user }}"
+        shell: /bin/bash
+        create_home: yes
+      tags: users
+
+    - name: Create artifacts directory structure
+      file:
+        path: "{{ artifacts_root }}"
+        state: directory
+        owner: "{{ rsync_user }}"
+        group: "{{ nginx_user }}"
+        mode: '0755'
+      tags: filesystem
+
+    - name: Set default ACL for nginx read access
+      acl:
+        path: "{{ artifacts_root }}"
+        entity: "{{ nginx_user }}"
+        etype: group
+        permissions: rx
+        default: yes
+        state: present
+      tags: filesystem
+
+    - name: Create webui static files directory
+      file:
+        path: "{{ webui_root }}"
+        state: directory
+        owner: root
+        group: "{{ nginx_user }}"
+        mode: '0755'
+      tags: filesystem
+
+    - name: Create /.well-known/acme-challenge directory (for Let's Encrypt)
+      file:
+        path: "{{ webui_root }}/.well-known/acme-challenge"
+        state: directory
+        owner: root
+        group: "{{ nginx_user }}"
+        mode: '0755'
+      when: enable_https
+      tags: [filesystem, tls]
+
+    - name: Create JUnit template directory
+      file:
+        path: /opt/webui
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+      tags: filesystem
+
+    - name: Create .ssh directory for rsync user
+      file:
+        path: "/home/{{ rsync_user }}/.ssh"
+        state: directory
+        owner: "{{ rsync_user }}"
+        mode: '0700'
+      tags: users
+
+    - name: Configure Jenkins SSH key with rrsync restriction
+      authorized_key:
+        user: "{{ rsync_user }}"
+        key: "{{ lookup('file', jenkins_pubkey_file) }}"
+        key_options: 'command="/usr/bin/rrsync -no-lock {{ artifacts_root }}/",no-agent-forwarding,no-port-forwarding,no-pty,no-user-rc,no-X11-forwarding'
+        state: present
+      when: jenkins_pubkey_file is defined
+      tags: users
+
+    # nginx configuration (single template; HTTPS vs HTTP chosen internally)
+    - name: Deploy nginx configuration
+      template:
+        src: templates/nginx.conf.j2
+        dest: /etc/nginx/nginx.conf
+        owner: root
+        group: root
+        mode: '0644'
+        validate: 'nginx -t -c %s'
+      tags: nginx
+      notify: reload nginx
+
+    - name: Deploy index.html with version, docs links, contact, and subtitle substitution
+      copy:
+        content: "{{ lookup('file', '../webui/index.html') | regex_replace('__VERSION__', deploy_version | default('unknown', true)) | regex_replace('__DOCS_LINKS__', docs_links_html | default('', true)) | regex_replace('__CONTACT_EMAIL__', deploy_contact_email | default('', true)) | regex_replace('__SUBTITLE__', deploy_subtitle | default('', true)) }}"
+        dest: "{{ webui_root }}/index.html"
+        owner: root
+        group: "{{ nginx_user }}"
+        mode: '0644'
+      tags: webui
+
+    - name: Deploy static webui files (assets only)
+      copy:
+        src: "{{ item }}"
+        dest: "{{ webui_root }}/{{ item | basename }}"
+        owner: root
+        group: "{{ nginx_user }}"
+        mode: '0644'
+      loop:
+        - ../webui/index.js
+        - ../webui/style.css
+        - ../webui/favicon.svg
+      tags: webui
+
+    - name: Deploy docs files with hostname substitution
+      copy:
+        content: "{{ lookup('file', item.path) | regex_replace('fileserver\\.example\\.com|fileserver(?!\\.)', deploy_hostname | default('fileserver')) }}"
+        dest: "{{ webui_root }}/{{ item.path | basename }}"
+        owner: root
+        group: "{{ nginx_user }}"
+        mode: '0644'
+      loop: "{{ docs_find_result.files }}"
+      tags: webui
+
+    - name: Deploy JUnit job template files to /opt/webui
+      copy:
+        src: "{{ item }}"
+        dest: /opt/webui/{{ item | basename }}
+        owner: root
+        group: root
+        mode: '0644'
+      loop:
+        - ../webui/app.html
+        - ../webui/app.js
+        - ../webui/style.css
+      tags: webui
+
+    # SSG service
+    - name: Deploy SSG binary
+      copy:
+        src: ../ssg/target/ssg-runner
+        dest: "{{ ssg_binary }}"
+        owner: root
+        group: root
+        mode: '0755'
+      tags: ssg
+      notify: restart ssg
+
+    - name: Deploy SSG systemd service
+      template:
+        src: templates/ssg.service.j2
+        dest: /etc/systemd/system/ssg.service
+        owner: root
+        group: root
+        mode: '0644'
+      tags: [ssg, systemd-unit]
+      notify:
+        - reload systemd
+        - restart ssg
+
+    # Separate sshd for uploads (optional feature)
+    - name: Install openssh-server (provides the separate upload sshd + host keys)
+      dnf:
+        name: openssh-server
+        state: present
+      when: enable_separate_sshd
+      tags: [ssh, upload-ssh, packages]
+
+    - name: Ensure SSH host keys exist (needed by sshd -t validation)
+      command: ssh-keygen -A
+      args:
+        creates: /etc/ssh/ssh_host_ed25519_key
+      when: enable_separate_sshd
+      tags: [ssh, upload-ssh]
+
+    - name: Deploy upload sshd configuration
+      template:
+        src: templates/sshd-upload.conf.j2
+        dest: /etc/ssh/sshd_upload.conf
+        owner: root
+        group: root
+        mode: '0600'
+        validate: '/usr/sbin/sshd -t -f %s'
+      when: enable_separate_sshd
+      tags: [ssh, upload-ssh]
+      notify: restart sshd-upload
+
+    - name: Deploy upload sshd systemd service
+      template:
+        src: templates/sshd-upload.service.j2
+        dest: /etc/systemd/system/sshd-upload.service
+        owner: root
+        group: root
+        mode: '0644'
+      when: enable_separate_sshd
+      tags: [upload-ssh, systemd-unit]
+      notify:
+        - reload systemd
+        - restart sshd-upload
+
+    - name: Configure SELinux to allow sshd on upload port
+      seport:
+        ports: "{{ upload_ssh_port }}"
+        proto: tcp
+        setype: ssh_port_t
+        state: present
+      when: enable_selinux_port | bool and enable_separate_sshd and ansible_selinux.status == 'enabled'
+      tags: [selinux, upload-ssh]
+
+    - name: Enable and start upload sshd service
+      systemd:
+        name: sshd-upload
+        state: started
+        enabled: yes
+      when: enable_separate_sshd
+      tags: [systemd, upload-ssh]
+
+    # fail2ban (optional feature)
+    - name: Deploy fail2ban jail for upload SSH
+      template:
+        src: templates/fail2ban-sshd-upload.conf.j2
+        dest: /etc/fail2ban/jail.d/sshd-upload.conf
+        owner: root
+        group: root
+        mode: '0644'
+      when: enable_fail2ban | bool
+      tags: [fail2ban, security]
+      notify: restart fail2ban
+
+    - name: Enable and start fail2ban
+      systemd:
+        name: fail2ban
+        state: started
+        enabled: yes
+      when: enable_fail2ban | bool
+      tags: [fail2ban, systemd]
+
+    # Core services
+    - name: Enable and start nginx
+      systemd:
+        name: nginx
+        state: started
+        enabled: yes
+      tags: systemd
+
+    - name: Enable and start SSG service
+      systemd:
+        name: ssg
+        state: started
+        enabled: yes
+      tags: systemd
+
+  handlers:
+    # Service management only applies where systemd is the init system.
+    # In a plain (non-init) build/test container these handlers no-op.
+    - name: reload nginx
+      systemd:
+        name: nginx
+        state: reloaded
+      when: ansible_service_mgr == 'systemd'
+
+    - name: reload systemd
+      systemd:
+        daemon_reload: yes
+      when: ansible_service_mgr == 'systemd'
+
+    - name: restart ssg
+      systemd:
+        name: ssg
+        state: restarted
+      when: ansible_service_mgr == 'systemd'
+
+    - name: restart sshd-upload
+      systemd:
+        name: sshd-upload
+        state: restarted
+      when: ansible_service_mgr == 'systemd'
+
+    - name: restart fail2ban
+      systemd:
+        name: fail2ban
+        state: restarted
+      when: ansible_service_mgr == 'systemd'

@@ -1,0 +1,13 @@
+# Fail2ban jail for upload SSH port
+# Placed in /etc/fail2ban/jail.d/sshd-upload.conf
+# This is additive - it doesn't modify existing jails in jail.conf or jail.local
+
+[sshd-upload]
+enabled = true
+port = {{ upload_ssh_port }}
+filter = sshd
+logpath = /var/log/secure
+backend = systemd
+maxretry = {{ fail2ban_maxretry }}
+bantime = {{ fail2ban_bantime }}
+findtime = {{ fail2ban_findtime }}

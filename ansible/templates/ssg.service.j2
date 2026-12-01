@@ -1,0 +1,22 @@
+[Unit]
+Description=Static Site Generator for JUnit Results
+After=network.target
+
+[Service]
+Type=simple
+ExecStart={{ ssg_binary }}
+# Runtime tuning (overridable at deploy time via Makefile vars).
+Environment=SSG_WATCH_DIR={{ artifacts_root }}
+Environment="SSG_WATCH_CRON={{ ssg_watch_cron }}"
+Environment="SSG_REAPER_CRON={{ ssg_reaper_cron }}"
+Environment=SSG_REAPER_AGE_MINUTES={{ ssg_reaper_age_minutes }}
+Environment=SSG_WORKER_POOL_SIZE={{ ssg_worker_pool_size }}
+Restart=always
+RestartSec=10
+User={{ rsync_user }}
+Group={{ nginx_user }}
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

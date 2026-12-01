@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Archive Browser</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <header>
+        <a href="/" class="home-link" title="Back to all jobs">← Home</a>
+        <h1>Archive Browser</h1>
+        <div id="job-info"></div>
+    </header>
+
+    <main>
+        <section id="trend-section">
+            <h2>Build Trend</h2>
+            <div id="trend-chart"></div>
+        </section>
+
+        <section id="builds-section">
+            <h2>Recent Builds <span id="generation-time" style="font-size: 0.7rem; font-weight: normal; color: #666; float: right;"></span></h2>
+            <div id="builds-list"></div>
+        </section>
+
+        <section id="detail-section" style="display: none;">
+            <h2>Build Details</h2>
+            <button id="back-btn">← Back to List</button>
+            <div id="build-detail"></div>
+        </section>
+    </main>
+
+    <script src="app.js"></script>
+</body>
+</html>

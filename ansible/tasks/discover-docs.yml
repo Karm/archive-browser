@@ -1,0 +1,20 @@
+---
+# Shared tasks for discovering docs files and generating docs links HTML
+# Included by both playbook.yml and render-playtest.yml
+
+- name: Find all docs files
+  find:
+    paths: ../docs
+    patterns: "*.md,*.html"
+    file_type: file
+  delegate_to: localhost
+  register: docs_find_result
+  become: no
+
+- name: Build docs file list
+  set_fact:
+    docs_files: "{{ docs_find_result.files | map(attribute='path') | map('basename') | list | sort }}"
+
+- name: Load docs links HTML template
+  set_fact:
+    docs_links_html: "{{ lookup('template', 'docs-links.html.j2') }}"
