@@ -5,7 +5,7 @@ results over restricted rsync; a static-site generator (ssg) renders JUnit repor
 build pages to static HTML/JSON with some JS; nginx serves them. No database, no web-side
 writes, no JS framework. Built and tested to stay fast with tens of thousands of jobs.
 
-Targets RHEL 10 and CentOS Stream 9/10.
+Targets RHEL 10 and CentOS Stream 9/10. This repository includes rrsync, fail2ban, sshd settings. These are decent examples you absolutely must review. Do not blindly deploy what you find on GitHub.
 
 ## How it works
 
